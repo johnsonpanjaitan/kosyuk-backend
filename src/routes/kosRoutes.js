@@ -1,0 +1,79 @@
+const express = require('express');
+const validate = require('../middleware/validate');
+const { authenticate, authorize } = require('../middleware/auth');
+const {
+  createKosSchema,
+  updateKosSchema,
+  createRoomSchema,
+  updateRoomStatusSchema,
+} = require('../validators/kosValidator');
+const {
+  listKos,
+  listMyKos,
+  getKosDetail,
+  createKos,
+  updateKos,
+  deleteKos,
+  addRoom,
+  updateRoomStatus,
+  deleteRoom,
+} = require('../controllers/kosController');
+
+const router = express.Router();
+
+// Rute khusus owner yang sedang login (harus di atas /:id)
+router.get('/my', authenticate, authorize('owner', 'admin'), listMyKos);
+
+// Rute publik
+router.get('/', listKos);
+router.get('/:id', getKosDetail);
+
+// Rute pengelolaan kos (owner / admin)
+router.post(
+  '/',
+  authenticate,
+  authorize('owner', 'admin'),
+  validate(createKosSchema),
+  createKos
+);
+
+router.patch(
+  '/:id',
+  authenticate,
+  authorize('owner', 'admin'),
+  validate(updateKosSchema),
+  updateKos
+);
+
+router.delete(
+  '/:id',
+  authenticate,
+  authorize('owner', 'admin'),
+  deleteKos
+);
+
+// Rute pengelolaan kamar per kos
+router.post(
+  '/:id/rooms',
+  authenticate,
+  authorize('owner', 'admin'),
+  validate(createRoomSchema),
+  addRoom
+);
+
+router.patch(
+  '/:id/rooms/:roomId',
+  authenticate,
+  authorize('owner', 'admin'),
+  validate(updateRoomStatusSchema),
+  updateRoomStatus
+);
+
+router.delete(
+  '/:id/rooms/:roomId',
+  authenticate,
+  authorize('owner', 'admin'),
+  deleteRoom
+);
+
+module.exports = router;

@@ -1,7 +1,8 @@
 const express = require('express');
 const prisma = require('../config/prisma');
-const { authenticate, authorize } = require('../middleware/auth');
 const authRoutes = require('./authRoutes');
+const kosRoutes = require('./kosRoutes');
+const { listCities, listFacilities } = require('../controllers/kosController');
 
 const router = express.Router();
 
@@ -26,15 +27,10 @@ router.get('/health/db', async (req, res, next) => {
   }
 });
 
-router.use('/auth', authRoutes);
+router.get('/cities', listCities);
+router.get('/facilities', listFacilities);
 
-// ===== RUTE SEMENTARA UNTUK UJI OTORISASI (hapus di Tahap 4) =====
-router.get('/test/owner-only', authenticate, authorize('owner'), (req, res) => {
-  res.json({ success: true, message: `Halo ${req.user.name}, kamu owner` });
-});
-router.get('/test/admin-only', authenticate, authorize('admin'), (req, res) => {
-  res.json({ success: true, message: `Halo ${req.user.name}, kamu admin` });
-});
-// ==================================================================
+router.use('/auth', authRoutes);
+router.use('/kos', kosRoutes);
 
 module.exports = router;
