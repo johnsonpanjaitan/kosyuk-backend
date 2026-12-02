@@ -1,6 +1,7 @@
 const express = require('express');
 const validate = require('../middleware/validate');
 const { authenticate, authorize } = require('../middleware/auth');
+const { uploadKosPhotos } = require('../middleware/upload');
 const {
   createKosSchema,
   updateKosSchema,
@@ -18,6 +19,9 @@ const {
   addRoom,
   updateRoomStatus,
   deleteRoom,
+  uploadPhotos,
+  setCoverPhoto,
+  deletePhoto,
 } = require('../controllers/kosController');
 
 const router = express.Router();
@@ -75,6 +79,29 @@ router.delete(
   authenticate,
   authorize('owner', 'admin'),
   deleteRoom
+);
+
+// Rute pengelolaan foto kos
+router.post(
+  '/:id/photos',
+  authenticate,
+  authorize('owner', 'admin'),
+  uploadKosPhotos,
+  uploadPhotos
+);
+
+router.patch(
+  '/:id/photos/:photoId/cover',
+  authenticate,
+  authorize('owner', 'admin'),
+  setCoverPhoto
+);
+
+router.delete(
+  '/:id/photos/:photoId',
+  authenticate,
+  authorize('owner', 'admin'),
+  deletePhoto
 );
 
 module.exports = router;

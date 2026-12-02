@@ -1,8 +1,8 @@
+const path = require('path');
 const express = require('express');
 const cors = require('cors');
 const helmet = require('helmet');
 const morgan = require('morgan');
-
 const routes = require('./routes');
 const { notFound, errorHandler } = require('./middleware/errorHandler');
 
@@ -14,14 +14,25 @@ const allowedOrigins = (process.env.CORS_ORIGIN || '')
   .map((o) => o.trim())
   .filter(Boolean);
 
-app.use(helmet());                          // header keamanan
-app.use(cors({ origin: allowedOrigins }));  // izinkan frontend
-app.use(morgan('dev'));                     // log request di terminal
-app.use(express.json());                    // baca body JSON dari request
+const corsOriginConfig =
+  allowedOrigins.length === 0 || allowedOrigins.includes('*')
+    ? '*'
+    : allowedOrigins;
 
-app.use('/api', routes);                    // semua rute diawali /api
+app.use(
+  helmet({
+    crossOriginResourcePolicy: false,
+  })
+);
+app.use(cors({ origin: corsOriginConfig }));
+app.use(morgan('dev'));
+app.use(express.json());
 
-app.use(notFound);                          // harus setelah semua rute
-app.use(errorHandler);                      // harus paling akhir
+// Sajikan folder uploads agar foto kos bisa diakses via /uploads/kos/...
+app.use('/uploads', express.static(path.join(process.cwd(), 'uploads')));
+
+app.use('/api', routes); // semua rute diawali /api
+app.use(notFound); // harus setelah semua rute
+app.use(errorHandler); // harus paling akhir
 
 module.exports = app;

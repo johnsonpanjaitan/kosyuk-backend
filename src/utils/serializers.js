@@ -29,6 +29,11 @@ function toPublicKos(kos) {
         )
       : 0;
 
+  const photos = [...(kos.photos || [])].sort(
+    (a, b) => Number(b.isCover) - Number(a.isCover) || a.id - b.id
+  );
+  const coverPhoto = photos.find((p) => p.isCover)?.url || photos[0]?.url || null;
+
   return {
     id: kos.id,
     name: kos.name,
@@ -44,7 +49,8 @@ function toPublicKos(kos) {
       : undefined,
     city: kos.city || undefined,
     facilities: (kos.facilities || []).map((f) => f.facility),
-    photos: kos.photos || [],
+    coverPhoto,
+    photos,
     rooms,
     totalRooms: rooms.length,
     availableRooms,

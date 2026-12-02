@@ -1,3 +1,5 @@
+const fs = require('fs');
+const path = require('path');
 const prisma = require('../config/prisma');
 const AppError = require('../utils/AppError');
 const asyncHandler = require('../utils/asyncHandler');
@@ -351,6 +353,127 @@ const deleteRoom = asyncHandler(async (req, res) => {
   });
 });
 
+function removeLocalUpload(fileUrl) {
+  if (!fileUrl || !fileUrl.startsWith('/uploads/')) return;
+  const relativePath = fileUrl.replace(/^\/+/, '');
+  const fullPath = path.join(process.cwd(), relativePath);
+  fs.unlink(fullPath, () => {});
+}
+
+// POST /api/kos/:id/photos
+const uploadPhotos = asyncHandler(async (req, res) => {
+  const files = req.files || [];
+
+  try {
+    const existing = await findKosOrThrow(req.params.id);
+    ensureKosAccess(existing, req.user);
+
+    if (files.length === 0) {
+      throw new AppError('Pilih minimal 1 file foto untuk diunggah', 400);
+    }
+
+    const maxPhotosPerKos = 10;
+    if (existing.photos.length + files.length > maxPhotosPerKos) {
+      throw new AppError(
+        `Maksimal ${maxPhotosPerKos} foto per kos (saat ini sudah ada ${existing.photos.length} foto)`,
+        400
+      );
+    }
+
+    const hasCoverAlready = existing.photos.some((p) => p.isCover);
+
+    const createdPhotos = await prisma.$transaction(
+      files.map((file, index) =>
+        prisma.kosPhoto.create({
+          data: {
+            kosId: existing.id,
+            url: `/uploads/kos/${file.filename}`,
+            isCover: !hasCoverAlready && index === 0,
+          },
+        })
+      )
+    );
+
+    res.status(201).json({
+      success: true,
+      message: `${createdPhotos.length} foto berhasil diunggah`,
+      data: createdPhotos,
+    });
+  } catch (err) {
+    // Jika validasi/otorisasi gagal setelah file terlanjur ditulis Multer, bersihkan file
+    for (const file of files) {
+      fs.unlink(file.path, () => {});
+    }
+    throw err;
+  }
+});
+
+// PATCH /api/kos/:id/photos/:photoId/cover
+const setCoverPhoto = asyncHandler(async (req, res) => {
+  const existing = await findKosOrThrow(req.params.id);
+  ensureKosAccess(existing, req.user);
+
+  const photoId = parsePositiveId(req.params.photoId, 'ID foto');
+  const targetPhoto = existing.photos.find((p) => p.id === photoId);
+  if (!targetPhoto) {
+    throw new AppError('Foto tidak ditemukan pada kos ini', 404);
+  }
+
+  await prisma.$transaction([
+    prisma.kosPhoto.updateMany({
+      where: { kosId: existing.id },
+      data: { isCover: false },
+    }),
+    prisma.kosPhoto.update({
+      where: { id: targetPhoto.id },
+      data: { isCover: true },
+    }),
+  ]);
+
+  res.json({
+    success: true,
+    message: 'Foto sampul berhasil diperbarui',
+    data: { ...targetPhoto, isCover: true },
+  });
+});
+
+// DELETE /api/kos/:id/photos/:photoId
+const deletePhoto = asyncHandler(async (req, res) => {
+  const existing = await findKosOrThrow(req.params.id);
+  ensureKosAccess(existing, req.user);
+
+  const photoId = parsePositiveId(req.params.photoId, 'ID foto');
+  const targetPhoto = existing.photos.find((p) => p.id === photoId);
+  if (!targetPhoto) {
+    throw new AppError('Foto tidak ditemukan pada kos ini', 404);
+  }
+
+  await prisma.$transaction(async (tx) => {
+    await tx.kosPhoto.delete({ where: { id: targetPhoto.id } });
+
+    // Jika yang dihapus adalah foto sampul, jadikan foto tersisa pertama sebagai sampul baru
+    if (targetPhoto.isCover) {
+      const nextCover = await tx.kosPhoto.findFirst({
+        where: { kosId: existing.id },
+        orderBy: { id: 'asc' },
+      });
+      if (nextCover) {
+        await tx.kosPhoto.update({
+          where: { id: nextCover.id },
+          data: { isCover: true },
+        });
+      }
+    }
+  });
+
+  removeLocalUpload(targetPhoto.url);
+
+  res.json({
+    success: true,
+    message: 'Foto berhasil dihapus',
+  });
+});
+
 module.exports = {
   listCities,
   listFacilities,
@@ -363,4 +486,7 @@ module.exports = {
   addRoom,
   updateRoomStatus,
   deleteRoom,
+  uploadPhotos,
+  setCoverPhoto,
+  deletePhoto,
 };
