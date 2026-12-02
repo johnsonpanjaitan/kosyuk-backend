@@ -1,4 +1,4 @@
-// Dijalankan kalau tidak ada rute yang cocok dengan alamat yang diminta
+// Dijalankan kalau tidak ada rute yang cocok
 function notFound(req, res, next) {
   res.status(404).json({
     success: false,
@@ -6,15 +6,30 @@ function notFound(req, res, next) {
   });
 }
 
-// Penampung semua error. Express mengenalinya dari 4 parameter (err, req, res, next)
+// Penampung semua error
 function errorHandler(err, req, res, next) {
-  console.error(err);
+  let status = err.statusCode || 500;
+  let message = err.message;
 
-  const status = err.statusCode || 500;
+  if (err.type === 'entity.parse.failed') {
+    // Body JSON dari klien rusak (misalnya koma berlebih)
+    status = 400;
+    message = 'Format JSON tidak valid';
+  } else if (err.code === 'P2002') {
+    // Kode error Prisma: melanggar data unik (misalnya email kembar)
+    status = 409;
+    message = 'Data sudah terdaftar';
+  }
+
+  if (status === 500) {
+    console.error(err); // detail teknis hanya tampil di terminal
+    message = 'Terjadi kesalahan pada server';
+  }
+
   res.status(status).json({
     success: false,
-    // Untuk error tak terduga, jangan bocorkan detail teknis ke pengguna
-    message: status === 500 ? 'Terjadi kesalahan pada server' : err.message,
+    message,
+    ...(err.errors && { errors: err.errors }), // daftar error validasi per field
   });
 }
 

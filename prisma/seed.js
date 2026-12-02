@@ -1,4 +1,5 @@
 require('dotenv').config();
+const bcrypt = require('bcryptjs');
 const { PrismaClient } = require('@prisma/client');
 
 const prisma = new PrismaClient();
@@ -37,7 +38,6 @@ const facilities = [
 ];
 
 async function main() {
-  // skipDuplicates: aman dijalankan berulang, data yang sudah ada dilewati
   const c = await prisma.city.createMany({
     data: cities.map(([name, province]) => ({ name, province })),
     skipDuplicates: true,
@@ -49,8 +49,25 @@ async function main() {
   });
 
   console.log(`Seed selesai: ${c.count} kota baru, ${f.count} fasilitas baru`);
-}
 
+  // Akun admin pertama (aman dijalankan berulang: kalau sudah ada, tidak diubah)
+  const { ADMIN_NAME, ADMIN_EMAIL, ADMIN_PASSWORD } = process.env;
+  if (ADMIN_EMAIL && ADMIN_PASSWORD) {
+    await prisma.user.upsert({
+      where: { email: ADMIN_EMAIL.toLowerCase() },
+      update: {},
+      create: {
+        name: ADMIN_NAME || 'Admin Kosyuk',
+        email: ADMIN_EMAIL.toLowerCase(),
+        passwordHash: await bcrypt.hash(ADMIN_PASSWORD, 10),
+        role: 'ADMIN',
+      },
+    });
+    console.log(`Akun admin siap: ${ADMIN_EMAIL}`);
+  } else {
+    console.log('ADMIN_EMAIL / ADMIN_PASSWORD belum diisi, akun admin dilewati');
+  }
+}
 main()
   .catch((e) => {
     console.error(e);

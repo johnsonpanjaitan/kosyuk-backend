@@ -1,9 +1,10 @@
 const express = require('express');
 const prisma = require('../config/prisma');
+const { authenticate, authorize } = require('../middleware/auth');
+const authRoutes = require('./authRoutes');
 
 const router = express.Router();
 
-// Cek apakah server hidup
 router.get('/health', (req, res) => {
   res.json({
     success: true,
@@ -12,7 +13,6 @@ router.get('/health', (req, res) => {
   });
 });
 
-// Cek apakah server bisa terhubung ke database
 router.get('/health/db', async (req, res, next) => {
   try {
     await prisma.$queryRaw`SELECT 1`;
@@ -20,16 +20,21 @@ router.get('/health/db', async (req, res, next) => {
       prisma.city.count(),
       prisma.facility.count(),
     ]);
-    res.json({
-      success: true,
-      message: 'Database terhubung',
-      data: { cities, facilities },
-    });
+    res.json({ success: true, message: 'Database terhubung', data: { cities, facilities } });
   } catch (err) {
     next(err);
   }
 });
 
-// Rute lain (auth, kos, favorit, dst.) ditambahkan di sini pada tahap berikutnya
+router.use('/auth', authRoutes);
+
+// ===== RUTE SEMENTARA UNTUK UJI OTORISASI (hapus di Tahap 4) =====
+router.get('/test/owner-only', authenticate, authorize('owner'), (req, res) => {
+  res.json({ success: true, message: `Halo ${req.user.name}, kamu owner` });
+});
+router.get('/test/admin-only', authenticate, authorize('admin'), (req, res) => {
+  res.json({ success: true, message: `Halo ${req.user.name}, kamu admin` });
+});
+// ==================================================================
 
 module.exports = router;
