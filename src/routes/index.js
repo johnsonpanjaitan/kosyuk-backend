@@ -2,6 +2,8 @@ const express = require('express');
 const prisma = require('../config/prisma');
 const authRoutes = require('./authRoutes');
 const kosRoutes = require('./kosRoutes');
+const favoriteRoutes = require('./favoriteRoutes');
+const surveyRoutes = require('./surveyRoutes');
 const { listCities, listFacilities } = require('../controllers/kosController');
 
 const router = express.Router();
@@ -32,5 +34,7 @@ router.get('/facilities', listFacilities);
 
 router.use('/auth', authRoutes);
 router.use('/kos', kosRoutes);
+router.use('/favorites', favoriteRoutes);
+router.use('/surveys', surveyRoutes);
 
 module.exports = router;
