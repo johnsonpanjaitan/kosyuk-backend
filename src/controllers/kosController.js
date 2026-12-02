@@ -54,7 +54,7 @@ async function validateCityAndFacilities(cityId, facilityIds) {
   }
 }
 
-// GET /api/cities (referensi daftar kota untuk dropdown frontend)
+// GET /api/cities
 const listCities = asyncHandler(async (req, res) => {
   const cities = await prisma.city.findMany({
     orderBy: { name: 'asc' },
@@ -62,7 +62,7 @@ const listCities = asyncHandler(async (req, res) => {
   res.json({ success: true, data: cities });
 });
 
-// GET /api/facilities (referensi daftar fasilitas untuk checkbox frontend)
+// GET /api/facilities
 const listFacilities = asyncHandler(async (req, res) => {
   const facilities = await prisma.facility.findMany({
     orderBy: { id: 'asc' },
@@ -70,19 +70,116 @@ const listFacilities = asyncHandler(async (req, res) => {
   res.json({ success: true, data: facilities });
 });
 
-// GET /api/kos
+// GET /api/kos (pencarian, filter, sort, pagination)
 const listKos = asyncHandler(async (req, res) => {
-  const kosList = await prisma.kos.findMany({
-    orderBy: { createdAt: 'desc' },
-    include: kosInclude,
-  });
+  const {
+    q,
+    cityId,
+    city,
+    type,
+    minPrice,
+    maxPrice,
+    facilities,
+    onlyAvailable,
+    sort = 'newest',
+    page = 1,
+    limit = 10,
+  } = req.validatedQuery || req.query;
+
+  const andConditions = [];
+
+  if (q) {
+    andConditions.push({
+      OR: [
+        { name: { contains: q } },
+        { address: { contains: q } },
+        { description: { contains: q } },
+        { city: { is: { name: { contains: q } } } },
+      ],
+    });
+  }
+
+  if (cityId !== undefined) {
+    andConditions.push({ cityId: Number(cityId) });
+  }
+
+  if (city) {
+    andConditions.push({
+      city: { is: { name: { contains: city } } },
+    });
+  }
+
+  if (type) {
+    andConditions.push({ type });
+  }
+
+  if (minPrice !== undefined || maxPrice !== undefined) {
+    andConditions.push({
+      price: {
+        ...(minPrice !== undefined && { gte: Number(minPrice) }),
+        ...(maxPrice !== undefined && { lte: Number(maxPrice) }),
+      },
+    });
+  }
+
+  if (Array.isArray(facilities) && facilities.length > 0) {
+    const uniqueFacilityIds = [...new Set(facilities.map(Number))];
+    for (const facilityId of uniqueFacilityIds) {
+      andConditions.push({
+        facilities: {
+          some: { facilityId },
+        },
+      });
+    }
+  }
+
+  if (onlyAvailable === true) {
+    andConditions.push({
+      rooms: {
+        some: { status: 'AVAILABLE' },
+      },
+    });
+  }
+
+  const where = andConditions.length > 0 ? { AND: andConditions } : {};
+
+  let orderBy = { createdAt: 'desc' };
+  if (sort === 'price_asc') {
+    orderBy = { price: 'asc' };
+  } else if (sort === 'price_desc') {
+    orderBy = { price: 'desc' };
+  }
+
+  const numericPage = Number(page) || 1;
+  const numericLimit = Number(limit) || 10;
+  const skip = (numericPage - 1) * numericLimit;
+
+  const [totalItems, kosList] = await Promise.all([
+    prisma.kos.count({ where }),
+    prisma.kos.findMany({
+      where,
+      orderBy,
+      skip,
+      take: numericLimit,
+      include: kosInclude,
+    }),
+  ]);
+
+  const totalPages = totalItems === 0 ? 0 : Math.ceil(totalItems / numericLimit);
+
   res.json({
     success: true,
     data: kosList.map(toPublicKos),
+    meta: {
+      page: numericPage,
+      limit: numericLimit,
+      totalItems,
+      totalPages,
+    },
   });
 });
 
-// GET /api/kos/my (daftar kos milik owner yang sedang login)
+// GET /api/kos/my
 const listMyKos = asyncHandler(async (req, res) => {
   const kosList = await prisma.kos.findMany({
     where: { ownerId: req.user.id },

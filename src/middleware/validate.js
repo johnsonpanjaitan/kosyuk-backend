@@ -1,9 +1,10 @@
 const AppError = require('../utils/AppError');
 
-// Memeriksa req.body dengan skema Zod sebelum masuk ke controller
-function validate(schema) {
+// Memeriksa req.body atau req.query dengan skema Zod sebelum masuk ke controller
+function validate(schema, source = 'body') {
   return (req, res, next) => {
-    const result = schema.safeParse(req.body ?? {});
+    const rawInput = source === 'query' ? req.query : (req.body ?? {});
+    const result = schema.safeParse(rawInput);
 
     if (!result.success) {
       const err = new AppError('Data yang dikirim tidak valid', 422);
@@ -14,7 +15,12 @@ function validate(schema) {
       return next(err);
     }
 
-    req.body = result.data; // data yang sudah dibersihkan (trim, huruf kecil, dll.)
+    if (source === 'query') {
+      req.validatedQuery = result.data;
+    } else {
+      req.body = result.data;
+    }
+
     next();
   };
 }

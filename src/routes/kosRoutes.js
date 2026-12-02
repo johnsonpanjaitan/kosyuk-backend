@@ -6,6 +6,7 @@ const {
   updateKosSchema,
   createRoomSchema,
   updateRoomStatusSchema,
+  listKosQuerySchema,
 } = require('../validators/kosValidator');
 const {
   listKos,
@@ -24,8 +25,8 @@ const router = express.Router();
 // Rute khusus owner yang sedang login (harus di atas /:id)
 router.get('/my', authenticate, authorize('owner', 'admin'), listMyKos);
 
-// Rute publik
-router.get('/', listKos);
+// Rute publik (mendukung pencarian, filter, sort, dan pagination)
+router.get('/', validate(listKosQuerySchema, 'query'), listKos);
 router.get('/:id', getKosDetail);
 
 // Rute pengelolaan kos (owner / admin)

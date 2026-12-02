@@ -68,9 +68,94 @@ const updateRoomStatusSchema = z.object({
   status: roomStatusEnum,
 });
 
+const optionalPositiveInt = z.preprocess(
+  (val) => (val === '' || val === undefined || val === null ? undefined : val),
+  z.coerce.number().int('Harus berupa angka bulat').positive('Harus lebih dari 0').optional()
+);
+
+const optionalNonNegativeInt = z.preprocess(
+  (val) => (val === '' || val === undefined || val === null ? undefined : val),
+  z.coerce.number().int('Harus berupa angka bulat').min(0, 'Tidak boleh negatif').optional()
+);
+
+const optionalBoolean = z.preprocess((val) => {
+  if (val === '' || val === undefined || val === null) return undefined;
+  if (typeof val === 'boolean') return val;
+  if (typeof val === 'string') {
+    const lower = val.trim().toLowerCase();
+    if (lower === 'true' || lower === '1') return true;
+    if (lower === 'false' || lower === '0') return false;
+  }
+  return val;
+}, z.boolean({ message: 'Nilai harus true atau false' }).optional());
+
+const facilityIdsQuerySchema = z.preprocess((val) => {
+  if (val === '' || val === undefined || val === null) return undefined;
+  if (Array.isArray(val)) {
+    return val
+      .flatMap((item) => String(item).split(','))
+      .map((s) => s.trim())
+      .filter(Boolean);
+  }
+  if (typeof val === 'string') {
+    return val
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean);
+  }
+  return val;
+}, z.array(z.coerce.number().int('ID fasilitas tidak valid').positive('ID fasilitas tidak valid')).optional());
+
+const listKosQuerySchema = z
+  .object({
+    q: z.string().trim().max(100, 'Kata kunci maksimal 100 karakter').optional(),
+    cityId: optionalPositiveInt,
+    city: z.string().trim().max(100).optional(),
+    type: z.preprocess(
+      (val) => (typeof val === 'string' && val.trim() ? val.trim().toUpperCase() : undefined),
+      z
+        .enum(['CAMPUR', 'PUTRA', 'PUTRI'], {
+          message: 'Tipe kos harus campur, putra, atau putri',
+        })
+        .optional()
+    ),
+    minPrice: optionalNonNegativeInt,
+    maxPrice: optionalNonNegativeInt,
+    facilities: facilityIdsQuerySchema,
+    onlyAvailable: optionalBoolean,
+    sort: z
+      .enum(['newest', 'price_asc', 'price_desc'], {
+        message: 'Sort harus newest, price_asc, atau price_desc',
+      })
+      .optional()
+      .default('newest'),
+    page: optionalPositiveInt.default(1),
+    limit: z.preprocess(
+      (val) => (val === '' || val === undefined || val === null ? undefined : val),
+      z.coerce
+        .number()
+        .int('Limit harus berupa angka bulat')
+        .min(1, 'Limit minimal 1')
+        .max(50, 'Limit maksimal 50')
+        .optional()
+        .default(10)
+    ),
+  })
+  .refine(
+    (data) =>
+      data.minPrice === undefined ||
+      data.maxPrice === undefined ||
+      data.minPrice <= data.maxPrice,
+    {
+      message: 'minPrice tidak boleh lebih besar dari maxPrice',
+      path: ['minPrice'],
+    }
+  );
+
 module.exports = {
   createKosSchema,
   updateKosSchema,
   createRoomSchema,
   updateRoomStatusSchema,
+  listKosQuerySchema,
 };
