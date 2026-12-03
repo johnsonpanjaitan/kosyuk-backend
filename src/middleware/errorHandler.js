@@ -9,27 +9,31 @@ function notFound(req, res, next) {
 // Penampung semua error
 function errorHandler(err, req, res, next) {
   let status = err.statusCode || 500;
-  let message = err.message;
+  let message = err.message || 'Terjadi kesalahan';
 
   if (err.type === 'entity.parse.failed') {
-    // Body JSON dari klien rusak (misalnya koma berlebih)
     status = 400;
     message = 'Format JSON tidak valid';
+  } else if (err.name === 'JsonWebTokenError' || err.name === 'TokenExpiredError') {
+    status = 401;
+    message = 'Token autentikasi tidak valid atau sudah kedaluwarsa';
   } else if (err.code === 'P2002') {
-    // Kode error Prisma: melanggar data unik (misalnya email kembar)
     status = 409;
     message = 'Data sudah terdaftar';
+  } else if (err.code === 'P2025') {
+    status = 404;
+    message = 'Data yang diminta tidak ditemukan';
   }
 
   if (status === 500) {
-    console.error(err); // detail teknis hanya tampil di terminal
+    console.error(err);
     message = 'Terjadi kesalahan pada server';
   }
 
   res.status(status).json({
     success: false,
     message,
-    ...(err.errors && { errors: err.errors }), // daftar error validasi per field
+    ...(err.errors && { errors: err.errors }),
   });
 }
 
