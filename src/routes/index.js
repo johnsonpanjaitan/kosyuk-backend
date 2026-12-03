@@ -4,6 +4,8 @@ const authRoutes = require('./authRoutes');
 const kosRoutes = require('./kosRoutes');
 const favoriteRoutes = require('./favoriteRoutes');
 const surveyRoutes = require('./surveyRoutes');
+const reviewRoutes = require('./reviewRoutes');
+const bookingRoutes = require('./bookingRoutes');
 const { listCities, listFacilities } = require('../controllers/kosController');
 
 const router = express.Router();
@@ -36,5 +38,7 @@ router.use('/auth', authRoutes);
 router.use('/kos', kosRoutes);
 router.use('/favorites', favoriteRoutes);
 router.use('/surveys', surveyRoutes);
+router.use('/reviews', reviewRoutes);
+router.use('/bookings', bookingRoutes);
 
 module.exports = router;
