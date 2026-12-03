@@ -2,6 +2,8 @@ const prisma = require('../config/prisma');
 const AppError = require('../utils/AppError');
 const asyncHandler = require('../utils/asyncHandler');
 
+const ALLOWED_PAYMENT_STATUSES = ['PENDING', 'PAID', 'FAILED', 'EXPIRED'];
+
 function parsePositiveId(rawId, label = 'ID') {
   const id = Number(rawId);
   if (!Number.isInteger(id) || id <= 0) {
@@ -9,6 +11,122 @@ function parsePositiveId(rawId, label = 'ID') {
   }
   return id;
 }
+
+function formatTransactionItem(payment) {
+  return {
+    id: payment.id,
+    orderId: payment.orderId,
+    amount: payment.amount,
+    status: payment.status.toLowerCase(),
+    method: payment.method,
+    paidAt: payment.paidAt,
+    createdAt: payment.createdAt,
+    updatedAt: payment.updatedAt,
+    booking: payment.booking
+      ? {
+          id: payment.booking.id,
+          startDate: payment.booking.startDate,
+          durationMonths: payment.booking.durationMonths,
+          totalPrice: payment.booking.totalPrice,
+          status: payment.booking.status.toLowerCase(),
+          seeker: payment.booking.seeker,
+          room: payment.booking.room
+            ? {
+                id: payment.booking.room.id,
+                roomNumber: payment.booking.room.roomNumber,
+                status: payment.booking.room.status.toLowerCase(),
+                kos: payment.booking.room.kos,
+              }
+            : null,
+        }
+      : null,
+  };
+}
+
+// GET /api/payments/history?status=paid (seeker, owner, atau admin)
+const listPaymentHistory = asyncHandler(async (req, res) => {
+  let statusFilter;
+  if (req.query?.status) {
+    const normalized = String(req.query.status).trim().toUpperCase();
+    if (!ALLOWED_PAYMENT_STATUSES.includes(normalized)) {
+      throw new AppError(
+        'Filter status tidak valid (gunakan pending, paid, failed, atau expired)',
+        400
+      );
+    }
+    statusFilter = normalized;
+  }
+
+  let roleWhere = {};
+  if (req.user.role === 'seeker') {
+    roleWhere = { booking: { is: { seekerId: req.user.id } } };
+  } else if (req.user.role === 'owner') {
+    roleWhere = {
+      booking: {
+        is: {
+          room: {
+            is: {
+              kos: {
+                is: { ownerId: req.user.id },
+              },
+            },
+          },
+        },
+      },
+    };
+  }
+
+  const where = {
+    ...roleWhere,
+    ...(statusFilter && { status: statusFilter }),
+  };
+
+  const payments = await prisma.payment.findMany({
+    where,
+    orderBy: { createdAt: 'desc' },
+    include: {
+      booking: {
+        include: {
+          seeker: {
+            select: {
+              id: true,
+              name: true,
+              email: true,
+            },
+          },
+          room: {
+            select: {
+              id: true,
+              roomNumber: true,
+              status: true,
+              kos: {
+                select: {
+                  id: true,
+                  name: true,
+                  address: true,
+                  ownerId: true,
+                },
+              },
+            },
+          },
+        },
+      },
+    },
+  });
+
+  const paidTransactions = payments.filter((item) => item.status === 'PAID');
+  const totalPaidAmount = paidTransactions.reduce((sum, item) => sum + item.amount, 0);
+
+  res.json({
+    success: true,
+    data: payments.map(formatTransactionItem),
+    summary: {
+      totalTransactions: payments.length,
+      paidCount: paidTransactions.length,
+      totalPaidAmount,
+    },
+  });
+});
 
 // GET /api/payments/booking/:bookingId (seeker, owner kos terkait, atau admin)
 const getPaymentByBooking = asyncHandler(async (req, res) => {
@@ -147,6 +265,7 @@ const confirmManualPayment = asyncHandler(async (req, res) => {
 });
 
 module.exports = {
+  listPaymentHistory,
   getPaymentByBooking,
   confirmManualPayment,
 };

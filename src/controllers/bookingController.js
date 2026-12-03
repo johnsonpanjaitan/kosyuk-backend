@@ -106,7 +106,7 @@ const createBooking = asyncHandler(async (req, res) => {
     const totalPrice = room.kos.price * durationMonths;
     const orderId = `KOSYUK-${Date.now()}-${crypto.randomBytes(3).toString('hex').toUpperCase()}`;
 
-    const booking = await tx.booking.create({
+    return tx.booking.create({
       data: {
         roomId: room.id,
         seekerId: req.user.id,
@@ -124,8 +124,6 @@ const createBooking = asyncHandler(async (req, res) => {
       },
       include: bookingInclude,
     });
-
-    return booking;
   });
 
   res.status(201).json({
@@ -201,35 +199,74 @@ const getBookingDetail = asyncHandler(async (req, res) => {
   });
 });
 
-// PATCH /api/bookings/:id/cancel (seeker membatalkan booking sebelum dibayar)
+// PATCH /api/bookings/:id/cancel (seeker pemilik booking, owner pemilik kos, atau admin)
 const cancelBooking = asyncHandler(async (req, res) => {
   const bookingId = parsePositiveId(req.params.id, 'ID booking');
-
-  const booking = await prisma.booking.findUnique({
-    where: { id: bookingId },
-    include: { payment: true },
-  });
-
-  if (!booking) {
-    throw new AppError('Data booking tidak ditemukan', 404);
-  }
-
-  if (req.user.role !== 'admin' && booking.seekerId !== req.user.id) {
-    throw new AppError('Anda hanya dapat membatalkan booking milik Anda sendiri', 403);
-  }
-
-  if (booking.status !== 'PENDING_PAYMENT') {
-    throw new AppError(
-      `Booking dengan status ${booking.status.toLowerCase()} tidak dapat dibatalkan`,
-      400
-    );
-  }
+  const reason =
+    typeof req.body?.reason === 'string' && req.body.reason.trim()
+      ? req.body.reason.trim()
+      : null;
 
   const updated = await prisma.$transaction(async (tx) => {
-    if (booking.payment && booking.payment.status === 'PENDING') {
-      await tx.payment.update({
-        where: { id: booking.payment.id },
-        data: { status: 'EXPIRED' },
+    const booking = await tx.booking.findUnique({
+      where: { id: bookingId },
+      include: {
+        payment: true,
+        room: {
+          include: {
+            kos: { select: { id: true, ownerId: true } },
+          },
+        },
+      },
+    });
+
+    if (!booking) {
+      throw new AppError('Data booking tidak ditemukan', 404);
+    }
+
+    const isSeekerOwner = booking.seekerId === req.user.id;
+    const isKosOwner = booking.room?.kos?.ownerId === req.user.id;
+    const isAdmin = req.user.role === 'admin';
+
+    if (!isSeekerOwner && !isKosOwner && !isAdmin) {
+      throw new AppError('Anda tidak memiliki akses untuk membatalkan booking ini', 403);
+    }
+
+    if (booking.status === 'CANCELLED' || booking.status === 'EXPIRED') {
+      throw new AppError(
+        `Booking sudah berstatus ${booking.status.toLowerCase()}`,
+        400
+      );
+    }
+
+    // Seeker hanya boleh membatalkan sebelum pembayaran lunas
+    if (isSeekerOwner && !isKosOwner && !isAdmin && booking.status !== 'PENDING_PAYMENT') {
+      throw new AppError(
+        'Booking yang sudah dibayar hanya dapat dibatalkan oleh pemilik kos atau admin',
+        400
+      );
+    }
+
+    const wasPaid = booking.status === 'PAID';
+
+    if (booking.payment) {
+      if (booking.payment.status === 'PENDING') {
+        await tx.payment.update({
+          where: { id: booking.payment.id },
+          data: { status: 'EXPIRED' },
+        });
+      } else if (booking.payment.status === 'PAID' && wasPaid) {
+        await tx.payment.update({
+          where: { id: booking.payment.id },
+          data: { status: 'FAILED' },
+        });
+      }
+    }
+
+    if (wasPaid) {
+      await tx.room.update({
+        where: { id: booking.roomId },
+        data: { status: 'AVAILABLE' },
       });
     }
 
@@ -243,6 +280,7 @@ const cancelBooking = asyncHandler(async (req, res) => {
   res.json({
     success: true,
     message: 'Pemesanan berhasil dibatalkan',
+    ...(reason && { reason }),
     data: formatBooking(updated),
   });
 });

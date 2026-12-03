@@ -43,7 +43,7 @@ router.get(
 router.patch(
   '/:id/cancel',
   authenticate,
-  authorize('seeker', 'admin'),
+  authorize('seeker', 'owner', 'admin'),
   cancelBooking
 );
 
