@@ -1,0 +1,6 @@
+@'
+api/config/database.php
+.DS_Store
+Thumbs.db
+.vscode/
+'@ | Set-Content -Path "D:\projects\kosyuk-api-push\.gitignore" -Encoding UTF8
